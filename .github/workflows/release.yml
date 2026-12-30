@@ -173,7 +173,7 @@ jobs:
         run: |
           useradd -m builder
           chown -R builder:builder "$PWD"
-          su builder -c "cd '$PWD' && sed -i 's/cargo build --release --locked/cargo build --release/' packaging/PKGBUILD && sed -i 's/cargo test --release --locked/cargo test --release/' packaging/PKGBUILD && BUILDDIR=/tmp/makepkg ./packaging/build-package.sh"
+          su builder -c "cd '$PWD' && sed -i 's/cargo build --release --locked/cargo build --release/' packaging/PKGBUILD && sed -i 's/cargo test --release --locked/cargo test --release/' packaging/PKGBUILD && sed -i 's/makepkg -f/makepkg -fd/' packaging/build-package.sh && BUILDDIR=/tmp/makepkg ./packaging/build-package.sh"
           mkdir -p dist
           cp packaging/*.pkg.tar.zst dist/
 

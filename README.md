@@ -1,6 +1,7 @@
 # TinyTypeCorrect
 
 [![CI](https://github.com/securenqwerty/TinyTypeCorrect/actions/workflows/ci.yml/badge.svg)](https://github.com/securenqwerty/TinyTypeCorrect/actions/workflows/ci.yml)
+[![AUR](https://img.shields.io/aur/version/tinytc?label=AUR%20tinytc)](https://aur.archlinux.org/packages/tinytc)
 ![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)
 ![Linux](https://img.shields.io/badge/Linux-Wayland%20%7C%20X11%20%7C%20TTY-blue?logo=linux)
 ![License](https://img.shields.io/badge/License-MIT-green)
@@ -45,12 +46,31 @@ yt pyf.    -> не знаю     (retroactive multi-word layout fix)
 
 ## Install
 
-### Arch Linux (unified package: daemon + CLI + GUI)
+### Arch Linux (AUR)
+
+Package name: **[`tinytc`](https://aur.archlinux.org/packages/tinytc)**
+
+```sh
+yay -S tinytc
+# or
+paru -S tinytc
+```
+
+Or build the unified package locally from this repository:
 
 ```sh
 BUILDDIR=/tmp/makepkg ./packaging/build-package.sh
 sudo pacman -U packaging/tinytypecorrect-0.1.0-13-x86_64.pkg.tar.zst
 ```
+
+### Prebuilt packages
+
+Download ready-to-use builds from **[GitHub Releases](https://github.com/securenqwerty/TinyTypeCorrect/releases)**:
+- Arch Linux (`.pkg.tar.zst`)
+- Debian / Ubuntu / Mint (`.deb`)
+- Fedora / RHEL (`.rpm`)
+- Portable Linux (`x86_64`, `.tar.gz`)
+- Windows 64-bit & 32-bit (`tinytc.exe`, `.zip`)
 
 Add your user to the `input` group (once, then log out and back in):
 

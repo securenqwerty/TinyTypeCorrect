@@ -6,6 +6,7 @@ use libadwaita::gtk::{self, gdk, glib};
 use adw::prelude::*;
 use std::cell::RefCell;
 use std::fs;
+use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::{Arc, RwLock};
 use tinytypecorrect::config::{self, Config, DictationMode, DictionaryConfig, ModelConfig};
@@ -103,15 +104,60 @@ fn persist_and_reload(state: &AppState, window: &adw::PreferencesWindow) {
     config::notify_daemon();
 }
 
-fn daemon_status_text() -> (String, bool) {
+fn daemon_status_text() -> (String, bool, bool) {
     let paused = config::pause_path().exists();
-    let text = match config::daemon_pid() {
+    let pid = config::daemon_pid();
+    let running = pid.is_some();
+    let text = match pid {
         Some(pid) if paused => format!("Работает (PID {pid}), на паузе"),
         Some(pid) => format!("Работает (PID {pid})"),
         None if paused => "Остановлен, на паузе".to_string(),
         None => "Остановлен".to_string(),
     };
-    (text, paused)
+    (text, paused, running)
+}
+
+fn stop_daemon() -> anyhow::Result<()> {
+    let _ = Command::new("systemctl")
+        .args(["--user", "stop", "tinytc"])
+        .status();
+    if let Some(pid) = config::daemon_pid() {
+        // SAFETY: sending SIGTERM to a verified live PID owned by the user.
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGTERM);
+        }
+    }
+    Ok(())
+}
+
+fn start_daemon() -> anyhow::Result<()> {
+    let systemd_ok = Command::new("systemctl")
+        .args(["--user", "start", "tinytc"])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if systemd_ok {
+        return Ok(());
+    }
+    Command::new("tinytc")
+        .arg("run")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(())
+}
+
+fn sync_power_button(btn: &gtk::Button, running: bool) {
+    if running {
+        btn.set_label("Отключить");
+        btn.remove_css_class("suggested-action");
+        btn.add_css_class("destructive-action");
+    } else {
+        btn.set_label("Запустить");
+        btn.remove_css_class("destructive-action");
+        btn.add_css_class("suggested-action");
+    }
 }
 
 fn memory_stats_text(cfg: &Config) -> String {
@@ -169,7 +215,7 @@ fn build_general_page(
         .title("Служба")
         .build();
 
-    let (status_str, is_paused) = daemon_status_text();
+    let (status_str, is_paused, is_running) = daemon_status_text();
     let status_row = adw::ActionRow::builder()
         .title("Состояние демона")
         .subtitle(&status_str)
@@ -177,6 +223,7 @@ fn build_general_page(
     let pause_btn = gtk::Button::builder()
         .label(if is_paused { "Возобновить" } else { "Пауза" })
         .valign(gtk::Align::Center)
+        .sensitive(is_running)
         .build();
     {
         let status_row = status_row.clone();
@@ -196,13 +243,64 @@ fn build_general_page(
                 show_toast(&window, &format!("Ошибка переключения паузы: {err}"));
                 return;
             }
-            let (text, paused) = daemon_status_text();
+            let (text, paused, running) = daemon_status_text();
             status_row.set_subtitle(&text);
             pause_btn_ref.set_label(if paused { "Возобновить" } else { "Пауза" });
+            pause_btn_ref.set_sensitive(running);
         });
     }
     status_row.add_suffix(&pause_btn);
     service_group.add(&status_row);
+
+    let power_row = adw::ActionRow::builder()
+        .title("Полное отключение")
+        .subtitle("Останавливает демон, автозамену, смену раскладки и диктовку")
+        .build();
+    let power_btn = gtk::Button::builder()
+        .valign(gtk::Align::Center)
+        .build();
+    sync_power_button(&power_btn, is_running);
+    {
+        let status_row = status_row.clone();
+        let pause_btn_ref = pause_btn.clone();
+        let power_btn_ref = power_btn.clone();
+        let window = window.clone();
+        power_btn.connect_clicked(move |_| {
+            let (_, _, currently_running) = daemon_status_text();
+            let res = if currently_running {
+                stop_daemon()
+            } else {
+                start_daemon()
+            };
+            match res {
+                Ok(()) => {
+                    show_toast(
+                        &window,
+                        if currently_running {
+                            "TinyTypeCorrect полностью отключён"
+                        } else {
+                            "TinyTypeCorrect запущен"
+                        },
+                    );
+                }
+                Err(err) => {
+                    show_toast(&window, &format!("Ошибка управления службой: {err}"));
+                }
+            }
+            let status_row = status_row.clone();
+            let pause_btn_ref = pause_btn_ref.clone();
+            let power_btn_ref = power_btn_ref.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
+                let (text, paused, running) = daemon_status_text();
+                status_row.set_subtitle(&text);
+                pause_btn_ref.set_label(if paused { "Возобновить" } else { "Пауза" });
+                pause_btn_ref.set_sensitive(running);
+                sync_power_button(&power_btn_ref, running);
+            });
+        });
+    }
+    power_row.add_suffix(&power_btn);
+    service_group.add(&power_row);
 
     let cfg = state.borrow().config.clone();
 

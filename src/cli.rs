@@ -359,17 +359,7 @@ fn order_tables(value: toml::Value) -> toml::Value {
 }
 
 fn notify_daemon() {
-    let Ok(text) = fs::read_to_string(config::pid_path()) else {
-        return;
-    };
-    let Ok(pid) = text.trim().parse::<u32>() else {
-        return;
-    };
-    if !pid_alive(pid) {
-        return;
-    }
-    // SAFETY: kill with a valid pid and signal number.
-    if unsafe { libc::kill(pid as i32, libc::SIGHUP) } == 0 {
+    if config::notify_daemon() {
         println!("tinytc daemon reloaded");
     }
 }

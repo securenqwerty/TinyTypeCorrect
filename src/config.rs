@@ -402,36 +402,74 @@ fn env_path(var: &str) -> Option<PathBuf> {
 }
 
 pub fn home() -> PathBuf {
-    env_path("HOME").unwrap_or_else(|| PathBuf::from("."))
+    env_path("HOME")
+        .or_else(|| env_path("USERPROFILE"))
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 pub fn user_config_path() -> PathBuf {
-    env_path("XDG_CONFIG_HOME")
-        .unwrap_or_else(|| home().join(".config"))
-        .join(APP)
-        .join("config.toml")
+    #[cfg(windows)]
+    {
+        env_path("APPDATA")
+            .unwrap_or_else(|| home().join("AppData").join("Roaming"))
+            .join(APP)
+            .join("config.toml")
+    }
+    #[cfg(not(windows))]
+    {
+        env_path("XDG_CONFIG_HOME")
+            .unwrap_or_else(|| home().join(".config"))
+            .join(APP)
+            .join("config.toml")
+    }
 }
 
 pub fn system_config_path() -> PathBuf {
-    PathBuf::from("/etc").join(APP).join("config.toml")
+    #[cfg(windows)]
+    {
+        env_path("ProgramData")
+            .unwrap_or_else(|| PathBuf::from("C:\\ProgramData"))
+            .join(APP)
+            .join("config.toml")
+    }
+    #[cfg(not(windows))]
+    {
+        PathBuf::from("/etc").join(APP).join("config.toml")
+    }
 }
 
 pub fn data_dir() -> PathBuf {
-    env_path("XDG_DATA_HOME")
-        .unwrap_or_else(|| home().join(".local/share"))
-        .join(APP)
+    #[cfg(windows)]
+    {
+        env_path("LOCALAPPDATA")
+            .unwrap_or_else(|| home().join("AppData").join("Local"))
+            .join(APP)
+    }
+    #[cfg(not(windows))]
+    {
+        env_path("XDG_DATA_HOME")
+            .unwrap_or_else(|| home().join(".local/share"))
+            .join(APP)
+    }
 }
 
 pub fn runtime_dir() -> PathBuf {
-    if let Some(dir) = env_path("XDG_RUNTIME_DIR") {
-        return dir.join(APP);
+    #[cfg(windows)]
+    {
+        std::env::temp_dir().join(APP)
     }
-    let uid = unsafe { libc::getuid() };
-    let run = PathBuf::from(format!("/run/user/{uid}"));
-    if run.is_dir() {
-        run.join(APP)
-    } else {
-        PathBuf::from(format!("/tmp/{APP}-{uid}"))
+    #[cfg(not(windows))]
+    {
+        if let Some(dir) = env_path("XDG_RUNTIME_DIR") {
+            return dir.join(APP);
+        }
+        let uid = unsafe { libc::getuid() };
+        let run = PathBuf::from(format!("/run/user/{uid}"));
+        if run.is_dir() {
+            run.join(APP)
+        } else {
+            PathBuf::from(format!("/tmp/{APP}-{uid}"))
+        }
     }
 }
 
@@ -509,11 +547,18 @@ pub fn daemon_pid() -> Option<u32> {
 
 /// Ask a running `tinytc` daemon to reload its config via `SIGHUP`.
 pub fn notify_daemon() -> bool {
-    let Some(pid) = daemon_pid() else {
-        return false;
-    };
-    // SAFETY: sending SIGHUP to a verified live PID owned by the user.
-    unsafe { libc::kill(pid as libc::pid_t, libc::SIGHUP) == 0 }
+    #[cfg(unix)]
+    {
+        let Some(pid) = daemon_pid() else {
+            return false;
+        };
+        // SAFETY: sending SIGHUP to a verified live PID owned by the user.
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGHUP) == 0 }
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
 }
 
 /// Read words from the user dictionary (`words.txt`).

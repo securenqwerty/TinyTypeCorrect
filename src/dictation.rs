@@ -2,7 +2,9 @@
 //! Silero VAD + `tinylid` language identification).
 
 use anyhow::{bail, Context, Result};
+#[cfg(target_os = "linux")]
 use evdev::KeyCode;
+#[cfg(target_os = "linux")]
 use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
@@ -11,7 +13,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use crate::config::{self, DictationConfig, DictationMode};
+#[cfg(target_os = "linux")]
+use crate::config::DictationMode;
+use crate::config::{self, DictationConfig};
 
 const SAMPLE_RATE: usize = 16_000;
 /// Cap recorded audio at 5 minutes (~19 MiB of f32 PCM).
@@ -23,9 +27,10 @@ const MIN_SAMPLES: usize = SAMPLE_RATE / 5;
 const HF_BASE_URL: &str = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models";
 
 // ---------------------------------------------------------------------------
-// Hotkey parsing & state machine
+// Hotkey parsing & state machine (Linux evdev)
 // ---------------------------------------------------------------------------
 
+#[cfg(target_os = "linux")]
 pub fn parse_keycode(name: &str) -> Option<KeyCode> {
     let raw = name.trim();
     if raw.is_empty() {
@@ -104,10 +109,12 @@ pub fn parse_keycode(name: &str) -> Option<KeyCode> {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub fn format_keycode(code: KeyCode) -> String {
     format!("{code:?}")
 }
 
+#[cfg(target_os = "linux")]
 pub fn parse_hotkey(keys: &[String]) -> Vec<KeyCode> {
     let mut out = Vec::with_capacity(keys.len());
     for name in keys {
@@ -121,6 +128,7 @@ pub fn parse_hotkey(keys: &[String]) -> Vec<KeyCode> {
     out
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DictationAction {
     Start,
@@ -128,6 +136,7 @@ pub enum DictationAction {
     Cancel,
 }
 
+#[cfg(target_os = "linux")]
 pub struct HotkeyMatcher {
     combo: Vec<KeyCode>,
     mode: DictationMode,
@@ -135,6 +144,7 @@ pub struct HotkeyMatcher {
     recording: bool,
 }
 
+#[cfg(target_os = "linux")]
 impl HotkeyMatcher {
     pub fn new(cfg: &DictationConfig) -> Self {
         Self {
@@ -581,6 +591,7 @@ impl Recognizer {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn hotkey_parsing_and_roundtrip() {
         assert_eq!(parse_keycode("RightAlt"), Some(KeyCode::KEY_RIGHTALT));
@@ -596,6 +607,7 @@ mod tests {
         assert!(parse_hotkey(&["Ctrl".into(), "UNKNOWN".into()]).is_empty());
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn hold_mode_starts_on_press_and_stops_on_release() {
         let cfg = DictationConfig {
@@ -629,6 +641,7 @@ mod tests {
         assert!(!matcher.is_recording());
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn toggle_mode_and_esc_cancel() {
         let cfg = DictationConfig {

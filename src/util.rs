@@ -2,7 +2,9 @@
 
 use anyhow::{Context, Result};
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
+#[cfg(unix)]
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -31,6 +33,7 @@ pub fn run_with_input(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // SAFETY: setpgid is async-signal-safe and touches no shared state.
+    #[cfg(unix)]
     unsafe {
         command.pre_exec(|| {
             if libc::setpgid(0, 0) != 0 {
@@ -42,6 +45,7 @@ pub fn run_with_input(
     let mut child = command
         .spawn()
         .with_context(|| format!("cannot run {program}"))?;
+    #[cfg(unix)]
     let pid = child.id();
 
     if let Some(mut stdin) = child.stdin.take() {
@@ -57,8 +61,11 @@ pub fn run_with_input(
             break status;
         }
         if Instant::now() >= deadline {
+            #[cfg(unix)]
             // SAFETY: negative pid addresses the child's process group.
             unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
+            #[cfg(not(unix))]
+            let _ = child.kill();
             let _ = child.wait();
             anyhow::bail!("{program} timed out after {} ms", timeout.as_millis());
         }
@@ -84,8 +91,14 @@ fn join_reader(handle: thread::JoinHandle<Vec<u8>>) -> Vec<u8> {
     handle.join().unwrap_or_default()
 }
 
+#[cfg(unix)]
 pub fn pid_alive(pid: u32) -> bool {
     Path::new("/proc").join(pid.to_string()).exists()
+}
+
+#[cfg(not(unix))]
+pub fn pid_alive(_pid: u32) -> bool {
+    false
 }
 
 /// Split a command line into a program and arguments the way a shell would for

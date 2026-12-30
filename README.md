@@ -1,7 +1,8 @@
 # TinyTypeCorrect
 
 [![CI](https://github.com/securenqwerty/TinyTypeCorrect/actions/workflows/ci.yml/badge.svg)](https://github.com/securenqwerty/TinyTypeCorrect/actions/workflows/ci.yml)
-[![AUR](https://img.shields.io/aur/version/tinytc?label=AUR%20tinytc)](https://aur.archlinux.org/packages/tinytc)
+[![Release](https://img.shields.io/github/v/release/securenqwerty/TinyTypeCorrect?label=Release)](https://github.com/securenqwerty/TinyTypeCorrect/releases/latest)
+[![AUR](https://img.shields.io/aur/version/tinytc?label=AUR%20tinytc&cacheSeconds=300)](https://aur.archlinux.org/packages/tinytc)
 ![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)
 ![Linux](https://img.shields.io/badge/Linux-Wayland%20%7C%20X11%20%7C%20TTY-blue?logo=linux)
 ![License](https://img.shields.io/badge/License-MIT-green)

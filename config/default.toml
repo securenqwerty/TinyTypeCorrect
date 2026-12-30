@@ -1,0 +1,104 @@
+# TinyTypeCorrect configuration.
+#
+# User config:    ~/.config/tinytc/config.toml   (this file wins when it exists)
+# System config:  /etc/tinytc/config.toml
+# Edit with:      tinytc config set <key> <value>
+#                 tinytc config edit
+
+[general]
+enabled = true
+log_level = "info"              # error | warn | info | debug
+device_rescan_secs = 3          # hot-plug rescan interval for /dev/input
+
+[keyboard]
+# Empty lists mean: detect the layout from the session (setxkbmap, then localectl).
+layouts = []
+variants = []
+# options = ["grp:alt_shift_toggle"]   # uncomment to force XKB options
+model = ""                     # e.g. "pc105"; empty = default
+devices = []                   # device paths or names from `tinytc devices`; empty = all
+# Command that prints the active layout group index (0-based). Unset =
+# auto-detect (KDE via D-Bus); "" = disable.
+# layout_command = "my-layout-query"
+
+[correction]
+# Model pipeline, in order. The first decisive answer wins.
+models = ["dictionary"]
+min_word_len = 3
+max_word_len = 40
+preserve_case = true
+instant_replace = true        # includes early Space release for splits on writable keyboards
+trace_latency = false         # log stage timings only, in microseconds
+typing_delay_ms = 0             # pause between injected key events
+respect_retyping = true       # skip one immediate manual reversal of a correction
+context_words = 6              # previous words handed to models as context
+merge_words = true             # remove accidental spaces inside split words
+fix_punctuation_spacing = true # insert missing space after internal punctuation
+fix_double_caps = true         # fix accidental double Shift (ПРивет -> Привет)
+fix_inverted_caps = true       # fix accidental Caps Lock + Shift (пРИВЕТ -> Привет)
+fix_layout = true              # fix wrong layout (ghbdtn -> привет, руддщ -> hello)
+
+[memory]
+enabled = true                 # adaptive user memory with exponential decay
+learn_threshold = 2.0          # reverted-word score to auto-protect a word
+half_life_steps = 4000.0       # decay half-life in committed words
+half_life_days = 30.0          # decay half-life in wall-clock days
+max_words = 8000               # cap on remembered personal unigrams
+max_bigrams = 16000            # cap on remembered personal bigrams
+
+[dictation]
+enabled = false                # offline voice dictation via tinyasr
+mode = "hold"                  # hold (push-to-talk) | toggle (press-to-start/stop)
+hotkey = ["KEY_RIGHTALT"]      # e.g. ["KEY_LEFTCTRL", "KEY_SPACE"]
+language = "auto"              # auto | ru | en | uk
+model_pack = "en-ru-uk"        # TelegramMessenger/TinyASR model pack
+threads = 2                    # CPU threads for offline recognition
+trailing_space = true          # append a space after dictated text
+streaming = true               # live partial text with full-context final pass
+
+# ---------------------------------------------------------------------------
+# Models. Add your own:  [model.my-model]  type = "command" | "llm" | "dictionary"
+# ---------------------------------------------------------------------------
+
+[model.dictionary]
+type = "dictionary"
+enabled = true
+bundled = true                 # compiled-in English/Russian frequency lists
+words = [
+  "/usr/share/dict/words",
+  "/usr/share/hunspell/en_US.dic",
+  "/usr/share/hunspell/ru_RU.dic",
+]
+extra_words = []
+max_distance = 2
+russian_only = false           # true leaves other languages untouched
+morphology = true              # recognize Russian inflections offline
+phrase_decoder = true          # joint Russian spelling, context and word boundary search
+split_words = true             # recover missing spaces at a word boundary
+missing_letters = true         # allow longer suggestions
+use_context = true             # prefer likely words after the previous word
+min_margin = 0.35              # higher = fewer ambiguous replacements
+phrases = []                   # e.g. ["номер заказа", "срок доставки"]
+
+# Hunspell is the classic specialised spell checker; it understands morphology.
+# Install hunspell and dictionaries, then enable it and add "hunspell" to
+# correction.models.
+[model.hunspell]
+type = "command"
+enabled = false
+command = "hunspell -a -d en_US,ru_RU"
+format = "hunspell"
+timeout_ms = 800
+
+# Any OpenAI-compatible chat endpoint: llama.cpp server, Ollama (/v1),
+# LM Studio, or a hosted API. Enable it and add "llm" to correction.models.
+[model.llm]
+type = "llm"
+enabled = false
+base_url = "http://127.0.0.1:8080/v1/chat/completions"
+model = ""                     # e.g. "qwen2.5-1.5b-instruct"
+api_key_env = ""               # e.g. "OPENAI_API_KEY"
+timeout_ms = 2000
+temperature = 0.0
+send_context = false           # true sends the preceding words too
+prompt = "You are a spelling corrector. Reply with only the corrected word, or the original word if it is already correct. Never explain."

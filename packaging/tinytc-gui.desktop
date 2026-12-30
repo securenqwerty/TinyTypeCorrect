@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=TinyTypeCorrect
+Comment=Настройка автозамены текста
+Exec=tinytc-gui
+Icon=preferences-desktop-keyboard
+Categories=Settings;Utility;
+Terminal=false
+StartupWMClass=io.github.tinytypecorrect.Settings

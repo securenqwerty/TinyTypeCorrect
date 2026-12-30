@@ -1,0 +1,17 @@
+[Unit]
+Description=TinyTypeCorrect typing autocorrect
+Documentation=file:/usr/share/doc/tinytypecorrect/README.md
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/tinytc run
+Restart=on-failure
+RestartSec=2
+# Reads /dev/input/* and writes /dev/uinput: the user needs the 'input' group
+# (see the udev rule shipped by this package).
+# Layout detection falls back to localectl when DISPLAY is not set.
+
+[Install]
+WantedBy=default.target

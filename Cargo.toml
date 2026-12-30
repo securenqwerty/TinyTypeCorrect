@@ -1,0 +1,48 @@
+[package]
+name = "tinytypecorrect"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "System-wide typing autocorrect, wrong-layout switcher, and offline voice dictation for Linux (Wayland, X11, TTY)"
+license = "MIT"
+repository = "https://github.com/securenqwerty/TinyTypeCorrect"
+keywords = ["autocorrect", "spellcheck", "evdev", "uinput", "wayland"]
+categories = ["command-line-utilities"]
+
+[[bin]]
+name = "tinytc"
+path = "src/main.rs"
+
+[[bin]]
+name = "tinytc-gui"
+path = "src/bin/tinytc-gui.rs"
+required-features = ["gui"]
+
+[features]
+default = ["gui", "dictation"]
+gui = ["dep:gtk4", "dep:libadwaita"]
+dictation = ["dep:tinyasr"]
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+dbus = "0.9"
+evdev = "0.13"
+fst = "0.4.7"
+gtk4 = { version = "0.9", optional = true, features = ["v4_12"] }
+levenshtein_automata = { version = "0.2.1", features = ["fst_automaton"] }
+libadwaita = { version = "0.7", optional = true, features = ["v1_5"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+spellbook = "0.4.2"
+tinyasr = { path = "vendor/tinyasr", optional = true }
+toml = "1"
+xkbcommon = { version = "0.9", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

@@ -1,0 +1,6 @@
+/target
+/pkg
+/packaging/pkg
+/packaging/src
+*.tar.gz
+*.pkg.tar.*

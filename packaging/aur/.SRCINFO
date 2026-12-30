@@ -1,4 +1,4 @@
-pkgbase = tinytypecorrect
+pkgbase = tinytc
 	pkgdesc = System-wide typing autocorrect, wrong-layout switcher, and offline voice dictation for Linux
 	pkgver = 0.1.0
 	pkgrel = 1
@@ -24,8 +24,11 @@ pkgbase = tinytypecorrect
 	optdepends = hunspell: Hunspell correction model
 	optdepends = hunspell-en_us: English Hunspell dictionary
 	optdepends = hunspell-ru: Russian Hunspell dictionary
+	provides = tinytypecorrect
+	conflicts = tinytypecorrect
+	replaces = tinytypecorrect
 	backup = etc/tinytc/config.toml
-	source = tinytypecorrect-0.1.0.tar.gz::https://github.com/securenqwerty/TinyTypeCorrect/archive/refs/tags/v0.1.0.tar.gz
+	source = tinytc-0.1.0.tar.gz::https://github.com/securenqwerty/TinyTypeCorrect/archive/refs/tags/v0.1.0.tar.gz
 	sha256sums = 58e1e86a0eabe574de3e3cdc9d0d83b7840236cc81dc26113d7c49c3f0911ea5
 
-pkgname = tinytypecorrect
+pkgname = tinytc

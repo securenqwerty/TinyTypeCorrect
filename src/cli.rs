@@ -146,6 +146,10 @@ enum DictationAction {
 }
 
 pub fn run() -> Result<()> {
+    #[cfg(windows)]
+    if std::env::args_os().len() <= 1 {
+        return crate::daemon::run(None, false);
+    }
     let cli = Cli::parse();
     match cli.command {
         Command::Run { dry_run } => crate::daemon::run(cli.config, dry_run),

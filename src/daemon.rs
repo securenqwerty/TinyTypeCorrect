@@ -245,6 +245,8 @@ fn run_streaming_recording(
     let mut partial_open: Vec<tinyasr::Word> = Vec::new();
     let mut partial_tail: Vec<tinyasr::Word> = Vec::new();
     let mut last_emitted = String::new();
+    let mut peak_text = String::new();
+    let mut had_collapse = false;
     let mut pending_cmd: Option<DictationCmd> = None;
 
     // Helper to apply tinyasr events and emit incremental updates.
@@ -253,6 +255,8 @@ fn run_streaming_recording(
                         open: &mut Vec<tinyasr::Word>,
                         tail: &mut Vec<tinyasr::Word>,
                         last_emitted: &mut String,
+                        peak_text: &mut String,
+                        had_collapse: &mut bool,
                         is_final: bool| {
         for ev in events {
             match ev {
@@ -270,6 +274,20 @@ fn run_streaming_recording(
             tail.clear();
         }
         let text = Recognizer::format_words(committed, open, tail);
+        if !is_final && !text.is_empty() {
+            if crate::dictation::is_anomalous_partial_shrink(peak_text, &text) {
+                *had_collapse = true;
+                crate::log_debug!(
+                    "dictation: suppressed anomalous partial shrink ({} -> {} chars)",
+                    peak_text.chars().count(),
+                    text.chars().count()
+                );
+                return;
+            }
+            if text.chars().count() > peak_text.chars().count() {
+                *peak_text = text.clone();
+            }
+        }
         if is_final || (!text.is_empty() && text != *last_emitted) {
             *last_emitted = text.clone();
             if is_final {
@@ -362,6 +380,8 @@ fn run_streaming_recording(
                 &mut partial_open,
                 &mut partial_tail,
                 &mut last_emitted,
+                &mut peak_text,
+                &mut had_collapse,
                 false,
             );
         }
@@ -395,6 +415,8 @@ fn run_streaming_recording(
                     &mut partial_open,
                     &mut partial_tail,
                     &mut last_emitted,
+                    &mut peak_text,
+                    &mut had_collapse,
                     false,
                 );
             }
@@ -455,12 +477,33 @@ fn run_streaming_recording(
         }
     }
 
+    // If the streaming session collapsed mid-utterance or shrunk anomalously,
+    // re-run a clean full-audio transcription to recover any dropped words.
+    let session_final = Recognizer::format_words(&committed, &[], &[]);
+    if (had_collapse || crate::dictation::is_anomalous_partial_shrink(&peak_text, &session_final))
+        && all_pcm.len() >= 16_000
+    {
+        if let Ok(full_text) = recognizer.transcribe(&all_pcm, cfg) {
+            if !full_text.is_empty()
+                && full_text.chars().count() >= session_final.chars().count()
+            {
+                let _ = msg_tx.send(Message::DictationUpdate {
+                    text: full_text,
+                    is_final: true,
+                });
+                return None;
+            }
+        }
+    }
+
     apply_events(
         Vec::new(),
         &mut committed,
         &mut partial_open,
         &mut partial_tail,
         &mut last_emitted,
+        &mut peak_text,
+        &mut had_collapse,
         true,
     );
     None
@@ -1148,6 +1191,14 @@ impl InputLoop {
         if is_final && config.dictation.trailing_space && !target.ends_with(' ') {
             target.push(' ');
         }
+        if !is_final && crate::dictation::is_anomalous_partial_shrink(&self.streamed_text, &target) {
+            crate::log_debug!(
+                "dictation: ignored anomalous partial shrink on inject ({} -> {} chars)",
+                self.streamed_text.chars().count(),
+                target.chars().count()
+            );
+            return;
+        }
         let (backspaces, suffix) = crate::dictation::diff_text(&self.streamed_text, &target);
         if backspaces == 0 && suffix.is_empty() {
             if is_final {
@@ -1186,16 +1237,26 @@ impl InputLoop {
         };
 
         let switched = target_group != active_group && set_kde_layout_group(target_group);
+        let mut typed_suffix = String::new();
         let result = (|| -> Result<()> {
             if backspaces > 0 {
                 injector.backspace(backspaces)?;
             }
             if let Some(chords) = chords {
                 injector.type_chords(&chords, false)?;
+                typed_suffix = suffix.clone();
             } else {
                 let map = self.chord_map(active_group);
-                let partial: Vec<_> = suffix.chars().filter_map(|c| map.get(c).cloned()).collect();
-                injector.type_chords(&partial, false)?;
+                let mut partial = Vec::new();
+                for c in suffix.chars() {
+                    if let Some(chord) = map.get(c) {
+                        partial.push(chord.clone());
+                        typed_suffix.push(c);
+                    }
+                }
+                if !partial.is_empty() {
+                    injector.type_chords(&partial, false)?;
+                }
             }
             Ok(())
         })();
@@ -1209,7 +1270,10 @@ impl InputLoop {
                     self.remember(&text, "", config.correction.context_words);
                     crate::log_info!("dictated {} chars (final)", text.chars().count());
                 } else {
-                    self.streamed_text = target;
+                    let keep_chars = self.streamed_text.chars().count().saturating_sub(backspaces);
+                    let mut next: String = self.streamed_text.chars().take(keep_chars).collect();
+                    next.push_str(&typed_suffix);
+                    self.streamed_text = next;
                 }
             }
             Err(err) => crate::log_error!("dictation injection failed: {err:#}"),
@@ -1287,44 +1351,75 @@ fn has_modifier(pressed: &HashSet<KeyCode>) -> bool {
 // Active layout group from the session
 // ---------------------------------------------------------------------------
 
+const KDE_LAYOUT_UNSET: u32 = u32::MAX;
+
 enum LayoutCommand {
     External { program: String, args: Vec<String> },
     KdeCached(Arc<AtomicU32>),
 }
 
 fn spawn_kde_layout_watcher() -> Option<LayoutCommand> {
-    std::env::var_os("DBUS_SESSION_BUS_ADDRESS")?;
-    let initial_bus = dbus::blocking::Connection::new_session().ok()?;
-    let proxy = initial_bus.with_proxy("org.kde.keyboard", "/Layouts", Duration::from_millis(200));
-    let (initial_group,): (u32,) = proxy
-        .method_call("org.kde.KeyboardLayouts", "getLayout", ())
-        .ok()?;
-    let cached = Arc::new(AtomicU32::new(initial_group));
+    if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none()
+        && std::env::var_os("XDG_RUNTIME_DIR").is_none()
+    {
+        return None;
+    }
+    let cached = Arc::new(AtomicU32::new(KDE_LAYOUT_UNSET));
     let writer = Arc::clone(&cached);
     let _ = thread::Builder::new()
         .name("tinytc-kde-layout".into())
         .spawn(move || {
-            let Ok(bus) = dbus::blocking::Connection::new_session() else {
-                return;
-            };
-            let rule = dbus::message::MatchRule::new_signal(
-                "org.kde.KeyboardLayouts",
-                "layoutChanged",
-            )
-            .with_path("/Layouts");
-            let w = Arc::clone(&writer);
-            if bus
-                .add_match(rule, move |(group,): (u32,), _, _| {
-                    w.store(group, Ordering::Relaxed);
-                    true
-                })
-                .is_err()
-            {
-                return;
-            }
             while !STOP.load(Ordering::Relaxed) {
-                if bus.process(Duration::from_millis(250)).is_err() {
-                    break;
+                let Ok(bus) = dbus::blocking::Connection::new_session() else {
+                    writer.store(KDE_LAYOUT_UNSET, Ordering::Relaxed);
+                    thread::sleep(Duration::from_secs(1));
+                    continue;
+                };
+                let rule = dbus::message::MatchRule::new_signal(
+                    "org.kde.KeyboardLayouts",
+                    "layoutChanged",
+                )
+                .with_path("/Layouts");
+                let w = Arc::clone(&writer);
+                if bus
+                    .add_match(rule, move |(group,): (u32,), _, _| {
+                        w.store(group, Ordering::Relaxed);
+                        true
+                    })
+                    .is_err()
+                {
+                    writer.store(KDE_LAYOUT_UNSET, Ordering::Relaxed);
+                    thread::sleep(Duration::from_secs(1));
+                    continue;
+                }
+                let mut synced = false;
+                let mut last_probe = Instant::now() - Duration::from_secs(5);
+                while !STOP.load(Ordering::Relaxed) {
+                    if !synced && last_probe.elapsed() >= Duration::from_millis(1500) {
+                        last_probe = Instant::now();
+                        let proxy = bus.with_proxy(
+                            "org.kde.keyboard",
+                            "/Layouts",
+                            Duration::from_millis(200),
+                        );
+                        if let Ok((group,)) = proxy.method_call::<(u32,), _, _, _>(
+                            "org.kde.KeyboardLayouts",
+                            "getLayout",
+                            (),
+                        ) {
+                            writer.store(group, Ordering::Relaxed);
+                            synced = true;
+                            crate::log_info!("KDE layout watcher synced (group {group})");
+                        }
+                    }
+                    if bus.process(Duration::from_millis(250)).is_err() {
+                        writer.store(KDE_LAYOUT_UNSET, Ordering::Relaxed);
+                        thread::sleep(Duration::from_secs(1));
+                        break;
+                    }
+                    if writer.load(Ordering::Relaxed) != KDE_LAYOUT_UNSET {
+                        synced = true;
+                    }
                 }
             }
         });
@@ -1342,7 +1437,10 @@ fn resolve_layout_command(keyboard: &crate::config::Keyboard) -> Option<LayoutCo
 
 fn query_layout_group(command: &LayoutCommand) -> Option<u32> {
     match command {
-        LayoutCommand::KdeCached(group) => Some(group.load(Ordering::Relaxed)),
+        LayoutCommand::KdeCached(group) => {
+            let v = group.load(Ordering::Relaxed);
+            (v != KDE_LAYOUT_UNSET).then_some(v)
+        }
         LayoutCommand::External { program, args } => {
             let output = run_with_input(program, args, b"", Duration::from_millis(500)).ok()?;
             if !output.success {

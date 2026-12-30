@@ -7,7 +7,11 @@ use std::ptr::null_mut;
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, LPARAM, LRESULT, WPARAM,
+};
+use windows_sys::Win32::System::Console::FreeConsole;
+use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyboardLayout, GetKeyboardState, SendInput, ToUnicodeEx, INPUT,
     INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VK_BACK, VK_CONTROL,
@@ -451,11 +455,42 @@ unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARA
 }
 
 pub fn run(config_path: Option<PathBuf>, dry_run: bool) -> Result<()> {
+    let _instance_guard = if !dry_run {
+        // Hide console window when launched from Start Menu / Autostart.
+        unsafe {
+            FreeConsole();
+        }
+        let mutex_name: Vec<u16> = "Local\\TinyTypeCorrectSingleInstance"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        // SAFETY: valid null-terminated UTF-16 mutex name.
+        let handle: HANDLE = unsafe { CreateMutexW(null_mut(), 0, mutex_name.as_ptr()) };
+        if !handle.is_null() && unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+            unsafe {
+                CloseHandle(handle);
+            }
+            return Ok(());
+        }
+        Some(handle)
+    } else {
+        None
+    };
+
     let config = Config::load(config_path.as_deref())?;
     crate::log::set_level(&config.general.log_level);
     if !config.general.enabled {
         crate::log_info!("disabled in config; nothing to do");
+        if let Some(h) = _instance_guard {
+            if !h.is_null() {
+                unsafe { CloseHandle(h) };
+            }
+        }
         return Ok(());
+    }
+
+    if !dry_run {
+        crate::update::spawn_windows_update_checker();
     }
 
     let memory_path = config::user_memory_path();
@@ -505,6 +540,11 @@ pub fn run(config_path: Option<PathBuf>, dry_run: bool) -> Result<()> {
                     }
                 }
             }
+        }
+    }
+    if let Some(h) = _instance_guard {
+        if !h.is_null() {
+            unsafe { CloseHandle(h) };
         }
     }
     Ok(())

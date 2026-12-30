@@ -37,4 +37,5 @@ pub mod memory;
 pub mod models;
 #[cfg(test)]
 mod scenarios;
+pub mod update;
 pub mod util;

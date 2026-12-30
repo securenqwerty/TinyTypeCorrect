@@ -3,6 +3,7 @@ Description=TinyTypeCorrect typing autocorrect
 Documentation=file:/usr/share/doc/tinytypecorrect/README.md
 PartOf=graphical-session.target
 After=graphical-session.target
+Wants=graphical-session.target
 
 [Service]
 Type=simple

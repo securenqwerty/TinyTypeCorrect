@@ -311,6 +311,24 @@ pub fn diff_text(displayed: &str, target: &str) -> (usize, String) {
     (backspaces, suffix)
 }
 
+/// Detect anomalous mid-stream collapses (e.g. a full phrase suddenly replaced
+/// by a single word or shrunk by more than half) so partial updates do not
+/// wipe already-typed text.
+pub fn is_anomalous_partial_shrink(displayed: &str, target: &str) -> bool {
+    let disp_chars = displayed.chars().count();
+    let targ_chars = target.chars().count();
+    if disp_chars < 12 || targ_chars >= disp_chars {
+        return false;
+    }
+    let disp_words = displayed.split_whitespace().count();
+    let targ_words = target.split_whitespace().count();
+    if disp_words >= 3 && targ_words <= 1 {
+        return true;
+    }
+    let (backspaces, _) = diff_text(displayed, target);
+    backspaces > 10 && targ_chars * 2 < disp_chars
+}
+
 impl AudioRecorder {
     pub fn start() -> Result<Self> {
         let mut child = spawn_recorder()?;
@@ -692,5 +710,37 @@ mod tests {
         assert_eq!(diff_text("привет", "привет мир"), (0, " мир".into()));
         assert_eq!(diff_text("привт", "привет"), (1, "ет".into()));
         assert_eq!(diff_text("привет мир", "привет"), (4, "".into()));
+    }
+
+    #[test]
+    fn detects_anomalous_partial_shrink() {
+        // Normal short edits.
+        assert!(!is_anomalous_partial_shrink("привет мир", "привет"));
+        assert!(!is_anomalous_partial_shrink("привет мир как", "привет мир"));
+        // Normal end-of-sentence refinement.
+        assert!(!is_anomalous_partial_shrink(
+            "я сегодня хотел рассказать про программу",
+            "я сегодня хотел рассказать про софт"
+        ));
+        // Anomalous 1-word collapse.
+        assert!(is_anomalous_partial_shrink(
+            "привет дорогой друг",
+            "привет"
+        ));
+        assert!(is_anomalous_partial_shrink(
+            "я сегодня хотел рассказать тебе про одну штуку",
+            "штуку"
+        ));
+        // Anomalous >50% shrink.
+        assert!(is_anomalous_partial_shrink(
+            "очень длинное предложение из многих слов",
+            "два слова"
+        ));
+        // Growth or equal length.
+        assert!(!is_anomalous_partial_shrink("привет", "привет мир"));
+        assert!(!is_anomalous_partial_shrink(
+            "привет дорогой друг",
+            "привет дорогой друг"
+        ));
     }
 }

@@ -48,19 +48,25 @@ yt pyf.    -> не знаю     (retroactive multi-word layout fix)
 
 ### Arch Linux (AUR)
 
-Package name: **[`tinytc`](https://aur.archlinux.org/packages/tinytc)**
+| Package | Description |
+| --- | --- |
+| **[`tinytc`](https://aur.archlinux.org/packages/tinytc)** | Default meta-package (installs `tinytc-bin`) |
+| **[`tinytc-bin`](https://aur.archlinux.org/packages/tinytc-bin)** | Pre-built binary (no Rust compilation needed) |
+| **[`tinytc-git`](https://aur.archlinux.org/packages/tinytc-git)** | Builds the latest commit from `main` |
 
 ```sh
-yay -S tinytc
+yay -S tinytc       # pre-built binary (recommended)
 # or
-paru -S tinytc
+yay -S tinytc-bin   # pre-built binary directly
+# or
+yay -S tinytc-git   # build latest git from source
 ```
 
 Or build the unified package locally from this repository:
 
 ```sh
 BUILDDIR=/tmp/makepkg ./packaging/build-package.sh
-sudo pacman -U packaging/tinytypecorrect-0.1.0-13-x86_64.pkg.tar.zst
+sudo pacman -U packaging/tinytypecorrect-0.1.1-1-x86_64.pkg.tar.zst
 ```
 
 ### Prebuilt packages
@@ -70,7 +76,7 @@ Download ready-to-use builds from **[GitHub Releases](https://github.com/securen
 - Debian / Ubuntu / Mint (`.deb`)
 - Fedora / RHEL (`.rpm`)
 - Portable Linux (`x86_64`, `.tar.gz`)
-- Windows 64-bit & 32-bit (`tinytc.exe`, `.zip`)
+- Windows 64-bit & 32-bit installer (`TinyTypeCorrect-Setup.exe`)
 
 Add your user to the `input` group (once, then log out and back in):
 

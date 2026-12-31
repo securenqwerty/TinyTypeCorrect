@@ -1498,6 +1498,8 @@ impl Drop for PidFile {
 pub fn run(config_path: Option<PathBuf>, dry_run: bool) -> Result<()> {
     let mut config = Config::load(config_path.as_deref())?;
     crate::log::set_level(&config.general.log_level);
+    let log_file = config.general.log_to_file.then(config::debug_log_path);
+    crate::log::set_file(log_file.as_deref());
     for warning in config.warnings() {
         crate::log_warn!("{warning}");
     }
@@ -1552,14 +1554,35 @@ pub fn run(config_path: Option<PathBuf>, dry_run: bool) -> Result<()> {
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| "built-in defaults".into())
     );
+    crate::log_info!(
+        "env: desktop={:?} session={:?} wayland={:?} display={:?} layouts={} group={} layout_cmd={}",
+        std::env::var("XDG_CURRENT_DESKTOP").ok(),
+        std::env::var("XDG_SESSION_TYPE").ok(),
+        std::env::var("WAYLAND_DISPLAY").ok(),
+        std::env::var("DISPLAY").ok(),
+        state.layout.num_layouts(),
+        state.layout.group(),
+        state.layout_command.is_some()
+    );
 
     while !STOP.load(Ordering::Relaxed) {
         if RELOAD.swap(false, Ordering::Relaxed) {
             match reload(config_path.as_deref(), &worker_tx, &mut injector, &memory) {
                 Ok((new_config, new_layout)) => {
+                    crate::log::set_level(&new_config.general.log_level);
+                    let log_file = new_config.general.log_to_file.then(config::debug_log_path);
+                    crate::log::set_file(log_file.as_deref());
                     state.layout_command = resolve_layout_command(&new_config.keyboard);
                     state.hotkey.update_config(&new_config.dictation);
                     let _ = dictation_tx.try_send(DictationCmd::Reload(new_config.dictation.clone()));
+                    if new_config.general.log_to_file {
+                        crate::log_info!(
+                            "debug log recording active: layouts={} group={} layout_cmd={}",
+                            new_layout.num_layouts(),
+                            new_layout.group(),
+                            state.layout_command.is_some()
+                        );
+                    }
                     config = new_config;
                     state.layout = new_layout;
                     state.chord_cache = None;

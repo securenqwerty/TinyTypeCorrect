@@ -2,6 +2,7 @@
 //! Follows system theme, spacing, typography, and HIG preferences patterns.
 
 use libadwaita as adw;
+use libadwaita::gio;
 use libadwaita::gtk::{self, gdk, glib};
 use adw::prelude::*;
 use std::cell::RefCell;
@@ -158,6 +159,144 @@ fn sync_power_button(btn: &gtk::Button, running: bool) {
         btn.remove_css_class("destructive-action");
         btn.add_css_class("suggested-action");
     }
+}
+
+fn sync_log_record_button(btn: &gtk::Button, row: &adw::ActionRow, recording: bool) {
+    if recording {
+        btn.set_label("Остановить запись");
+        btn.remove_css_class("suggested-action");
+        btn.add_css_class("destructive-action");
+        row.set_subtitle(&format!("Идёт запись в {}", config::debug_log_path().display()));
+    } else {
+        btn.set_label("Начать запись");
+        btn.remove_css_class("destructive-action");
+        btn.add_css_class("suggested-action");
+        row.set_subtitle("Записывает события клавиш, раскладки и исправлений в файл");
+    }
+}
+
+fn run_cmd_output(program: &str, args: &[&str]) -> String {
+    match Command::new(program).args(args).output() {
+        Ok(out) => {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let combined = match (stdout.trim().is_empty(), stderr.trim().is_empty()) {
+                (false, true) => stdout.trim().to_string(),
+                (true, false) => format!("[stderr] {}", stderr.trim()),
+                (false, false) => format!("{}\n[stderr] {}", stdout.trim(), stderr.trim()),
+                (true, true) => "(пусто)".to_string(),
+            };
+            if out.status.success() {
+                combined
+            } else {
+                format!("[exit {}] {combined}", out.status)
+            }
+        }
+        Err(err) => format!("(недоступно: {err})"),
+    }
+}
+
+fn collect_diagnostics_report(cfg: &Config) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(8192);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let (status_text, paused, running) = daemon_status_text();
+
+    let _ = writeln!(out, "=== TinyTypeCorrect Diagnostics ===");
+    let _ = writeln!(out, "version: {}", env!("CARGO_PKG_VERSION"));
+    let _ = writeln!(out, "timestamp_unix: {}.{:03}", now.as_secs(), now.subsec_millis());
+    let _ = writeln!(out, "daemon: {status_text} (running={running}, paused={paused})");
+    let _ = writeln!(
+        out,
+        "config_path: {}",
+        config::read_config_path(None)
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "built-in defaults".into())
+    );
+    let _ = writeln!(out, "debug_log_path: {}", config::debug_log_path().display());
+
+    let _ = writeln!(out, "\n=== Environment ===");
+    for var in [
+        "XDG_CURRENT_DESKTOP",
+        "XDG_SESSION_TYPE",
+        "WAYLAND_DISPLAY",
+        "DISPLAY",
+    ] {
+        let val = std::env::var(var).unwrap_or_else(|_| "(unset)".into());
+        let _ = writeln!(out, "{var}={val}");
+    }
+    let dbus_state = if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() {
+        "set"
+    } else {
+        "unset"
+    };
+    let _ = writeln!(out, "DBUS_SESSION_BUS_ADDRESS={dbus_state}");
+
+    let _ = writeln!(out, "\n=== System ===");
+    let _ = writeln!(out, "$ uname -a\n{}", run_cmd_output("uname", &["-a"]));
+    let _ = writeln!(out, "\n$ id\n{}", run_cmd_output("id", &[]));
+    let _ = writeln!(out, "\n$ localectl status\n{}", run_cmd_output("localectl", &["status"]));
+    let _ = writeln!(out, "\n$ setxkbmap -query\n{}", run_cmd_output("setxkbmap", &["-query"]));
+    let _ = writeln!(
+        out,
+        "\n$ gsettings get org.gnome.desktop.input-sources sources\n{}",
+        run_cmd_output("gsettings", &["get", "org.gnome.desktop.input-sources", "sources"])
+    );
+    let _ = writeln!(
+        out,
+        "\n$ qdbus org.kde.keyboard /Layouts getLayoutsList\n{}",
+        run_cmd_output("qdbus", &["org.kde.keyboard", "/Layouts", "getLayoutsList"])
+    );
+    let _ = writeln!(
+        out,
+        "\n$ qdbus org.kde.keyboard /Layouts getLayout\n{}",
+        run_cmd_output("qdbus", &["org.kde.keyboard", "/Layouts", "getLayout"])
+    );
+
+    let _ = writeln!(out, "\n=== Detected Keyboards ===");
+    let keyboards = input::list_keyboards();
+    if keyboards.is_empty() {
+        let _ = writeln!(out, "(none)");
+    } else {
+        for (path, name) in keyboards {
+            let _ = writeln!(out, "- {} ({})", name, path.display());
+        }
+    }
+
+    let _ = writeln!(out, "\n=== Effective Config ===");
+    match toml::to_string_pretty(cfg) {
+        Ok(text) => out.push_str(&text),
+        Err(err) => {
+            let _ = writeln!(out, "(serialize failed: {err})");
+        }
+    }
+
+    let _ = writeln!(out, "\n=== Debug Log File ===");
+    let log_path = config::debug_log_path();
+    match fs::read_to_string(&log_path) {
+        Ok(text) if !text.is_empty() => {
+            out.push_str(&text);
+            if !text.ends_with('\n') {
+                out.push('\n');
+            }
+        }
+        Ok(_) => {
+            let _ = writeln!(out, "(empty)");
+        }
+        Err(_) => {
+            let _ = writeln!(out, "(file not created yet)");
+        }
+    }
+
+    let _ = writeln!(out, "\n=== Recent journalctl (tinytc) ===");
+    let _ = writeln!(
+        out,
+        "{}",
+        run_cmd_output("journalctl", &["--user", "-u", "tinytc", "-n", "200", "--no-pager"])
+    );
+    out
 }
 
 fn memory_stats_text(cfg: &Config) -> String {
@@ -449,6 +588,117 @@ fn build_general_page(
     test_group.add(&ctx_entry);
     test_group.add(&result_row);
     page.add(&test_group);
+
+    // Group: Диагностика и логи
+    let diag_group = adw::PreferencesGroup::builder()
+        .title("Диагностика и логи")
+        .description("Включите запись, воспроизведите проблему, затем скопируйте или сохраните отчёт")
+        .build();
+
+    let record_row = adw::ActionRow::builder()
+        .title("Запись отладочных логов")
+        .build();
+    let record_btn = gtk::Button::builder()
+        .valign(gtk::Align::Center)
+        .build();
+    sync_log_record_button(&record_btn, &record_row, cfg.general.log_to_file);
+    {
+        let state = Rc::clone(state);
+        let window = window.clone();
+        let record_row_ref = record_row.clone();
+        let record_btn_ref = record_btn.clone();
+        record_btn.connect_clicked(move |_| {
+            let start = !state.borrow().config.general.log_to_file;
+            if start {
+                let path = config::debug_log_path();
+                if let Some(parent) = path.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                let banner = format!(
+                    "=== tinytc debug log started (v{}) ===\n",
+                    env!("CARGO_PKG_VERSION")
+                );
+                if let Err(err) = fs::write(&path, banner) {
+                    show_toast(&window, &format!("Ошибка создания файла лога: {err}"));
+                    return;
+                }
+            }
+            {
+                let mut st = state.borrow_mut();
+                st.config.general.log_to_file = start;
+                st.config.general.log_level = if start { "debug" } else { "info" }.to_string();
+                persist_and_reload(&st, &window);
+            }
+            sync_log_record_button(&record_btn_ref, &record_row_ref, start);
+            show_toast(
+                &window,
+                if start {
+                    "Запись логов включена"
+                } else {
+                    "Запись логов остановлена"
+                },
+            );
+        });
+    }
+    record_row.add_suffix(&record_btn);
+    diag_group.add(&record_row);
+
+    let export_row = adw::ActionRow::builder()
+        .title("Извлечь логи")
+        .subtitle("Собрать отчёт (система, раскладки, конфиг и логи) для отправки")
+        .build();
+    let export_box = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(6)
+        .valign(gtk::Align::Center)
+        .build();
+    let copy_btn = gtk::Button::builder()
+        .label("Копировать")
+        .valign(gtk::Align::Center)
+        .build();
+    {
+        let state = Rc::clone(state);
+        let window = window.clone();
+        copy_btn.connect_clicked(move |_| {
+            let report = collect_diagnostics_report(&state.borrow().config);
+            window.clipboard().set_text(&report);
+            show_toast(&window, "Диагностические логи скопированы");
+        });
+    }
+    let save_btn = gtk::Button::builder()
+        .label("Сохранить…")
+        .valign(gtk::Align::Center)
+        .build();
+    {
+        let state = Rc::clone(state);
+        let window = window.clone();
+        save_btn.connect_clicked(move |_| {
+            let report = collect_diagnostics_report(&state.borrow().config);
+            let dialog = gtk::FileDialog::builder()
+                .title("Сохранить диагностические логи")
+                .initial_name("tinytc-diagnostics.log")
+                .build();
+            let window_ref = window.clone();
+            dialog.save(Some(&window), gio::Cancellable::NONE, move |res| {
+                let Ok(file) = res else {
+                    return;
+                };
+                let Some(path) = file.path() else {
+                    show_toast(&window_ref, "Не удалось получить путь для сохранения");
+                    return;
+                };
+                match fs::write(&path, report.as_bytes()) {
+                    Ok(()) => show_toast(&window_ref, "Логи сохранены"),
+                    Err(err) => show_toast(&window_ref, &format!("Ошибка сохранения: {err}")),
+                }
+            });
+        });
+    }
+    export_box.append(&copy_btn);
+    export_box.append(&save_btn);
+    export_row.add_suffix(&export_box);
+    diag_group.add(&export_row);
+    page.add(&diag_group);
 
     page
 }

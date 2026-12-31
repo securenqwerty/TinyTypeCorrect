@@ -8,6 +8,7 @@
 [general]
 enabled = true
 log_level = "info"              # error | warn | info | debug
+log_to_file = false             # mirror logs to ~/.local/share/tinytc/debug.log
 device_rescan_secs = 3          # hot-plug rescan interval for /dev/input
 
 [keyboard]

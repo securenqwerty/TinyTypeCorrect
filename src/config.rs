@@ -105,6 +105,8 @@ impl Config {
 pub struct General {
     pub enabled: bool,
     pub log_level: String,
+    /// Also mirror logs to `~/.local/share/tinytc/debug.log` (controlled by GUI/config).
+    pub log_to_file: bool,
     /// How often /dev/input is rescanned for hot-plugged keyboards.
     pub device_rescan_secs: u64,
 }
@@ -114,6 +116,7 @@ impl Default for General {
         Self {
             enabled: true,
             log_level: "info".into(),
+            log_to_file: false,
             device_rescan_secs: 3,
         }
     }
@@ -483,6 +486,10 @@ pub fn user_memory_path() -> PathBuf {
 
 pub fn asr_dir() -> PathBuf {
     data_dir().join("asr")
+}
+
+pub fn debug_log_path() -> PathBuf {
+    data_dir().join("debug.log")
 }
 
 pub fn pid_path() -> PathBuf {

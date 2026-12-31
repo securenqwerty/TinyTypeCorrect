@@ -36,7 +36,7 @@ jobs:
       - name: Test (no GUI, with dictation)
         run: cargo test --locked --no-default-features --features dictation
 
-      - name: Test (full: GUI + dictation)
+      - name: "Test (full: GUI + dictation)"
         run: cargo test --locked --features gui,dictation
 
   windows:

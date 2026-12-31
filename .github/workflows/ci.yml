@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    name: Build & Test (headless + dictation)
+    name: Linux Build, Test & Packaging Checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,14 +19,42 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev \
             libdbus-1-dev \
+            libgtk-4-dev \
+            libadwaita-1-dev \
             pkg-config
 
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Packaging & AUR invariants
+        run: bash scripts/check-packaging.sh
+
       - name: Test (no GUI, no dictation)
         run: cargo test --locked --no-default-features
 
       - name: Test (no GUI, with dictation)
         run: cargo test --locked --no-default-features --features dictation
+
+      - name: Test (full: GUI + dictation)
+        run: cargo test --locked --features gui,dictation
+
+  windows:
+    name: Windows Build & Test (x64 & x86 check)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc,i686-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-windows
+
+      - name: Test (x64, dictation)
+        run: cargo test --locked --no-default-features --features dictation
+
+      - name: Check (x86, dictation)
+        run: cargo check --locked --no-default-features --features dictation --target i686-pc-windows-msvc

@@ -24,6 +24,10 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
+echo "==> 0/6 Running tests and packaging checks"
+cargo test --features gui,dictation
+bash scripts/check-packaging.sh
+
 echo "==> 1/6 Updating version to $VER"
 sed -i -E "0,/^version = \"[^\"]+\"/s//version = \"$VER\"/" Cargo.toml
 sed -i -E "s/^pkgver=.*/pkgver=$VER/" packaging/PKGBUILD
@@ -74,6 +78,8 @@ sed -i -E "s/^sha256sums=\('[^']*'\)/sha256sums=('$SHA256')/" packaging/aur/tiny
 sed -i -E "s/^pkgver=.*/pkgver=$VER/" packaging/aur/PKGBUILD
 sed -i -E "s/^pkgrel=.*/pkgrel=1/" packaging/aur/PKGBUILD
 (cd packaging/aur && makepkg --printsrcinfo > .SRCINFO)
+
+bash scripts/check-packaging.sh
 
 echo "==> 6/6 Pushing tinytc-bin and tinytc to AUR, then syncing GitHub"
 TMP_DIR="$(mktemp -d)"
